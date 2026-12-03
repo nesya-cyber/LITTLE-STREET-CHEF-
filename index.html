@@ -2474,6 +2474,12 @@ function resetCurrentDish() {
 }
 
 function completeAndServeCurrentOrder() {
+  // If there is no active customer order, prevent serving to avoid exploit
+  if (gameState.mode !== 'playing' || !customerCharacterGroup.visible) {
+    showToast(t('toast_reset'));
+    return;
+  }
+
   gameState.mode = 'serving_anim';
   gameState.serveTimer = 1.45;
   sound.setSizzleActive(false);
