@@ -376,6 +376,16 @@
           <input id="music-vol-slider" type="range" min="0" max="100" value="60" oninput="updateAudioVolumes()" class="w-full" />
         </div>
 
+        <!-- Custom MP3 BGM Link -->
+        <div class="matsuri-card p-3.5 rounded-2xl space-y-2">
+          <div class="font-bold text-sm text-[#FFF8EE]" data-i18n="set_custom_bgm">Custom MP3 BGM Link</div>
+          <div class="text-xs text-[#FFF8EE]/70" data-i18n="set_custom_bgm_desc">Masukkan link direct file .mp3 musik favoritmu</div>
+          <div class="flex gap-2 mt-1">
+            <input id="custom-bgm-input" type="url" placeholder="https://example.com/song.mp3" class="flex-1 px-3 py-1.5 rounded-xl bg-black/50 border border-white/20 text-xs text-white outline-none focus:border-[#F5B841]" />
+            <button onclick="applyCustomBGM()" class="btn-gold px-3.5 py-1.5 rounded-xl text-xs font-extrabold shrink-0" data-i18n="btn_load_bgm">Muat</button>
+          </div>
+        </div>
+
         <!-- SFX Volume -->
         <div class="matsuri-card p-3.5 rounded-2xl space-y-2">
           <div class="flex items-center justify-between">
@@ -450,6 +460,9 @@ const I18N = {
     set_lang: "Bahasa / Language",
     set_lang_desc: "Pilih bahasa antarmuka & resep",
     set_music_vol: "Volume Musik Festival",
+    set_custom_bgm: "Custom MP3 BGM Link",
+    set_custom_bgm_desc: "Masukkan link direct file .mp3 musik favoritmu",
+    btn_load_bgm: "Muat",
     set_sfx_vol: "Volume Efek Memasak",
     set_mute: "Bisukan Semua Suara",
     btn_main_menu: "Kembali ke Menu Utama",
@@ -474,6 +487,8 @@ const I18N = {
     toast_upgraded: "Upgrade terpasang di meja kedai!",
     toast_no_coins: "Koin belum cukup!",
     toast_reset: "Bahan dibersihkan, mulai ulang!",
+    toast_bgm_loaded: "Custom MP3 BGM berhasil dimuat!",
+    toast_bgm_error: "Gagal memuat link MP3!",
     // Takoyaki Steps (1-5)
     tako_1: "Seret teko adonan ke atas 6 lubang cetakan takoyaki!",
     tako_btn_1: "🥣 Tuang Adonan",
@@ -550,6 +565,9 @@ const I18N = {
     set_lang: "Language / Bahasa",
     set_lang_desc: "Switch interface & recipe language",
     set_music_vol: "Festival Music Volume",
+    set_custom_bgm: "Custom MP3 BGM Link",
+    set_custom_bgm_desc: "Paste a direct .mp3 music link here",
+    btn_load_bgm: "Load",
     set_sfx_vol: "Cooking SFX Volume",
     set_mute: "Mute All Audio",
     btn_main_menu: "Return to Main Menu",
@@ -574,6 +592,8 @@ const I18N = {
     toast_upgraded: "Upgrade installed on your counter!",
     toast_no_coins: "Not enough coins!",
     toast_reset: "Ingredients cleared, starting fresh!",
+    toast_bgm_loaded: "Custom MP3 BGM loaded successfully!",
+    toast_bgm_error: "Failed to load MP3 link!",
     // Takoyaki Steps (1-5)
     tako_1: "Drag the batter pitcher across the 6 circular takoyaki mold holes!",
     tako_btn_1: "🥣 Pour Batter",
@@ -681,6 +701,8 @@ class MatsuriSoundEngine {
     this.beat = 0;
     this.sizzleNode = null;
     this.sizzleGain = null;
+    this.customAudio = null;
+    this.usingCustomBGM = false;
     // Japanese Yo Pentatonic Scale (D4, E4, G4, A4, B4, D5, E5)
     this.scale = [293.66, 329.63, 392.00, 440.00, 493.88, 587.33, 659.25];
     this.melody = [0, 2, 3, 5, 3, 2, 0, 2, 3, 5, 6, 5, 3, 2, 1, 0];
@@ -696,13 +718,44 @@ class MatsuriSoundEngine {
     }
   }
 
+  setCustomBGM(url) {
+    if (!url) return;
+    try {
+      if (this.customAudio) {
+        this.customAudio.pause();
+        this.customAudio = null;
+      }
+      this.customAudio = new Audio(url);
+      this.customAudio.loop = true;
+      this.customAudio.volume = this.muted ? 0 : this.musicVol;
+      this.customAudio.play().then(() => {
+        this.usingCustomBGM = true;
+        showToast(t('toast_bgm_loaded'));
+      }).catch(err => {
+        console.warn("Custom BGM play error:", err);
+        showToast(t('toast_bgm_error'));
+      });
+    } catch (e) {
+      showToast(t('toast_bgm_error'));
+    }
+  }
+
   startBackgroundMusic() {
     this.ensureContext();
     if (this.musicStarted) return;
     this.musicStarted = true;
+
+    if (this.customAudio && this.usingCustomBGM) {
+      this.customAudio.play().catch(() => {});
+    }
+
     setInterval(() => {
-      if (this.muted || this.musicVol <= 0.01 || !this.ctx) return;
-      if (gameState.mode !== 'playing' && gameState.mode !== 'customer_greet') return;
+      if (this.muted || this.musicVol <= 0.01) return;
+      if (this.usingCustomBGM) {
+        if (this.customAudio) this.customAudio.volume = this.musicVol;
+        return;
+      }
+      if (gameState.mode !== 'playing' && gameState.mode !== 'customer_greet' && gameState.mode !== 'break_time') return;
       const freq = this.scale[this.melody[this.beat % this.melody.length]];
       this.playShamisenNote(freq, 0.07 * this.musicVol);
       if (this.beat % 4 === 0) {
@@ -850,6 +903,7 @@ function updateAudioVolumes() {
   const sSlider = document.getElementById('sfx-vol-slider');
   if (mSlider) {
     sound.musicVol = mSlider.value / 100;
+    if (sound.customAudio) sound.customAudio.volume = sound.muted ? 0 : sound.musicVol;
     document.getElementById('music-vol-label').textContent = `${mSlider.value}%`;
   }
   if (sSlider) {
@@ -858,10 +912,22 @@ function updateAudioVolumes() {
   }
 }
 
+function applyCustomBGM() {
+  const input = document.getElementById('custom-bgm-input');
+  if (input && input.value.trim()) {
+    sound.setCustomBGM(input.value.trim());
+  }
+}
+
 function toggleMuteAll() {
   sound.muted = !sound.muted;
-  if (sound.muted) sound.setSizzleActive(false);
-  else sound.playSFX('tap');
+  if (sound.muted) {
+    sound.setSizzleActive(false);
+    if (sound.customAudio) sound.customAudio.volume = 0;
+  } else {
+    sound.playSFX('tap');
+    if (sound.customAudio) sound.customAudio.volume = sound.musicVol;
+  }
   updateAudioUI();
 }
 
